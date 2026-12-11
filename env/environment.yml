@@ -1,0 +1,26 @@
+# Conda environment for the ECON baseline (Stage 1).
+# Same core versions ECON documents (Python 3.8, PyTorch 1.13, CUDA 11.6), with two changes:
+#   * no Anaconda "defaults" channel (avoids its terms-of-service prompt)
+#   * cupy and its CUDA toolkit are pinned so they match PyTorch's CUDA 11.x
+# setup_env.sh falls back to ECON's own environment.yaml if this file cannot be solved.
+name: econ
+channels:
+  - pytorch
+  - nvidia
+  - conda-forge
+  - fvcore
+  - iopath
+  - bottler
+dependencies:
+  - python=3.8
+  - pytorch=1.13.0
+  - torchvision=0.14.0
+  - pytorch-cuda=11.6
+  - nvidiacub
+  - fvcore
+  - iopath
+  - pyembree
+  - cupy=12.*
+  - cudatoolkit=11.6
+  - cython
+  - pip

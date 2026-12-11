@@ -1,0 +1,20 @@
+# 4D-DRESS sequences for the Stage 1 numbers (reconstruction + Track C re-posing baseline).
+# Only sequences you have downloaded are used; missing ones are skipped.
+#
+# Per sequence:
+#   source_frame : frame ECON reconstructs from (default: first scan frame)
+#   target_frames: frames to re-pose to (default: `num_targets` evenly spaced frames)
+#   camera       : one of 0004, 0028, 0052, 0076 (default below)
+#
+# Pick a mix of garment types: tight (Inner), loose outer layers, and at least one dress/skirt,
+# since nearest-point skinning fails most on loose clothing. Edit to match what you download.
+
+camera: "0004"
+num_targets: 4
+
+sequences:
+  - {subject: "00122", outfit: Outer, take: Take9}
+  - {subject: "00122", outfit: Inner, take: Take2}
+  - {subject: "00123", outfit: Outer, take: Take8}
+  - {subject: "00136", outfit: Outer, take: Take1}
+  - {subject: "00148", outfit: Inner, take: Take4}

@@ -1,0 +1,58 @@
+# mono3dhuman: Stage 1 baseline (ECON)
+
+Problem Statement 1, Stage 1: reproduce a clothed-human baseline from a single image and report its numbers.
+The baseline is [ECON](https://github.com/YuliangXiu/ECON) (CVPR 2023), pinned to commit `d8f4e8b`.
+The re-posing part of the 4D-DRESS evaluation is the Track C baseline that Stage 2 improves on.
+
+Everything runs on free Colab or Kaggle GPUs (T4, 16 GB) from one notebook.
+
+## Quick start
+
+1. Push this folder to a GitHub repo of your own.
+2. Register at <https://icon.is.tue.mpg.de/>. Accept the SMPL, SMPL-X, SMPLify, PIXIE and CAPE licences there.
+3. Open `notebooks/stage1_baseline.ipynb` in Colab (T4 GPU runtime) or Kaggle (GPU T4, Internet on).
+4. In the settings cell, set `REPO_URL` (and `FOURD_ROOT` if you have 4D-DRESS data). Then run all cells.
+
+On the first run, setup takes about 30-45 minutes. On Colab, the built environment and models are cached to your Drive, so later sessions restore them in a few minutes.
+
+## What gets measured
+
+| Experiment | Data | Protocol | Metrics |
+|---|---|---|---|
+| Demo | ECON example image | ECON `apps.infer` | sanity check, VRAM, time |
+| Reconstruction | CAPE, OOD-pose split (100 scans × 3 views) | ECON's own `apps.benchmark` (ICON/ECON protocol, GT SMPL body) | Chamfer, P2S (cm), normal consistency |
+| Reconstruction | 4D-DRESS source frames | ECON output aligned to the scan with a similarity transform estimated from ECON's SMPL-X to the GT SMPL-X | Chamfer, P2S (cm), normal error |
+| Re-posing (Track C baseline) | 4D-DRESS: source frame → other frames of the same sequence | ECON's avatarizer rule (3 nearest SMPL-X vertices, weights `exp(-d²)`, pose correctives), LBS with GT SMPL-X poses | the above + Chamfer within 10 cm of limb joints + % of edges stretched > 1.5× / 2× |
+
+Every GPU run is wrapped by `scripts/gpu_monitor.py`, which appends wall time and peak VRAM (nvidia-smi) to `results/runs.jsonl`. `scripts/summarize.py` turns everything into `results/SUMMARY.md`.
+
+The re-posing step also runs on the **ground-truth source scan** ("GT scan" rows). That shows how much error comes from skinning alone, separate from reconstruction error. Stage 2 should reduce both.
+
+## Layout
+
+```
+env/environment.yml        conda env (Python 3.8, PyTorch 1.13, CUDA 11.6, cupy, no 'defaults' channel)
+env/pip-constraints.txt    stops pip from replacing torch / numpy / lightning
+scripts/setup_env.sh       micromamba + env + ECON@commit + PyTorch3D + C extensions + checks
+scripts/patch_econ.py      Sapiens: download only selected checkpoints; writes configs/econ_stage1.yaml
+scripts/fetch_gated.sh     licence-gated downloads (ECON's fetch_data.sh + CAPE icon_test.zip)
+scripts/gpu_monitor.py     wall time + peak VRAM logger
+scripts/cape_benchmark.py  runs ECON's CAPE benchmark (optionally a subset) -> CSV vs paper numbers
+scripts/fourddress_prepare.py  picks source/target frames, copies source images for ECON
+scripts/fourddress_eval.py     4D-DRESS recon + re-posing metrics (resumable)
+scripts/summarize.py       results/SUMMARY.md
+m3h/                       metrics, alignment, skinning, SMPL-X loading
+configs/fourddress_pairs.yaml  which 4D-DRESS sequences/frames to use (edit to your download)
+notebooks/stage1_baseline.ipynb
+```
+
+## Notes and known risks
+
+- **Not yet run on a GPU.** The metric, alignment, skinning and SMPL-X code was tested on synthetic data. Re-posing a body with its own weights reproduces the target body to 1e-10 m. The environment build and ECON runs have not been tested on Colab/Kaggle. Likely failure points and fixes:
+  - *Env solve fails:* `setup_env.sh` retries with ECON's own `environment.yaml`.
+  - *No prebuilt PyTorch3D:* it compiles from source automatically (about 30 min).
+  - *cupy import errors:* check that `cupy` and `cudatoolkit` in the env are both CUDA 11.x.
+- **Sapiens is off by default.** ECON added Sapiens normals after the paper. The 2B model doesn't fit next to ECON on 16 GB, and its checkpoints were exported with a newer PyTorch than 1.13. The paper numbers don't use it.
+- **CAPE subset:** `CAPE_SUBSET = 10` (30 images) is a quick check. Report the full split (`0`, 300 images, several GPU-hours) in the report. Runs resume across sessions.
+- **4D-DRESS SMPL-X files:** the pickle format isn't documented. `m3h/smplx_io.py` tries the plausible readings (gender, hand-pose format, axis-angle vs matrices) and keeps the one that reproduces the stored `.ply` mesh. It stops with an error if none matches to within 1 cm.
+- **Licences:** the downloaded SMPL-X/ECON/CAPE/4D-DRESS files are licensed to you. Don't commit them or share the Drive cache.
