@@ -66,6 +66,14 @@ else
     "$MM" create -y -p "$ENV_PREFIX" -f "$WORK/econ_env_nodefaults.yaml"
   fi
 fi
+# Keep later installs (PyTorch3D etc.) from pulling MKL >= 2024.1 or numpy >= 1.24 back in.
+mkdir -p "$ENV_PREFIX/conda-meta"
+printf 'mkl <2024.1\nnumpy 1.23.5\n' > "$ENV_PREFIX/conda-meta/pinned"
+if ! "${RUN[@]}" python -c "import torch" >/dev/null 2>&1; then
+  warn "torch import failed; pinning MKL < 2024.1 and numpy 1.23.5 in the env."
+  "$MM" install -y -p "$ENV_PREFIX" -c pytorch -c nvidia -c conda-forge \
+    "mkl<2024.1" "numpy=1.23.5" "pytorch=1.13.0" "torchvision=0.14.0" "pytorch-cuda=11.6"
+fi
 pyrun <<'PY'
 import torch
 assert torch.cuda.is_available(), "PyTorch in the env cannot see the GPU"

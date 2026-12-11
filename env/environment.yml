@@ -22,5 +22,9 @@ dependencies:
   - pyembree
   - cupy=12.*
   - cudatoolkit=11.6
+  # PyTorch 1.13 conda builds break with MKL >= 2024.1 (undefined symbol iJIT_NotifyEvent)
+  - mkl<2024.1
+  # chumpy (SMPL loaders) breaks on numpy >= 1.24
+  - numpy=1.23.5
   - cython
   - pip
