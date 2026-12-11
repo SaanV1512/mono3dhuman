@@ -87,6 +87,8 @@ PY
 step "5. pip packages (ECON requirements + our scripts' extras)"
 "${PIP[@]}" -r "$ECON_DIR/requirements.txt"
 "${PIP[@]}" smplx==0.1.28 pandas pyyaml tabulate
+# fast ray casting for trimesh 4 (normal renders / normal metric); optional
+"${PIP[@]}" embreex || warn "embreex not installed; renders use the slower ray caster"
 
 step "6. PyTorch3D 0.7.2"
 if "${RUN[@]}" python -c "import pytorch3d" >/dev/null 2>&1; then

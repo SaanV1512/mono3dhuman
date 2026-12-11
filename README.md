@@ -1,4 +1,4 @@
-# mono3dhuman: Stage 1 baseline (ECON)
+# mono3dhuman: ECON baseline + Track C (surface-aware skinning transfer)
 
 Problem Statement 1, Stage 1: reproduce a clothed-human baseline from a single image and report its numbers.
 The baseline is [ECON](https://github.com/YuliangXiu/ECON) (CVPR 2023), pinned to commit `d8f4e8b`.
@@ -28,6 +28,31 @@ Every GPU run is wrapped by `scripts/gpu_monitor.py`, which appends wall time an
 
 The re-posing step also runs on the **ground-truth source scan** ("GT scan" rows). That shows how much error comes from skinning alone, separate from reconstruction error. Stage 2 should reduce both.
 
+## Stage 2, Track C: surface-aware skinning transfer
+
+ECON makes a reconstruction animatable by giving each vertex the skinning weights of its nearest
+SMPL(-X) body vertices (k-NN, straight through 3D space). On loose clothing the nearest body part
+can be the wrong limb (a coat tail near the thigh, a skirt between the knees), so re-posing tears the
+garment. We transfer the weights **along the clothed surface** instead:
+
+    min_W  sum_i m_i c_i ||w_i - w_knn,i||^2 + ell^2 tr(W^T L W),   c_i = max(exp(-(d_i/sigma)^2), eps)
+
+`d_i` = distance to the body, `m_i` = vertex area, `L` = cotangent Laplacian of the clothed mesh
+(negative cotangents clamped to 0). Closed form: `(M C + ell^2 L) W = M C W_knn`, one sparse solve
+for all bones. Because the system matrix is an M-matrix with `A 1 = M C 1`, every vertex's weights
+are a convex combination of anchor weights: non-negative and summing to 1 with no clipping.
+`sigma -> 0` or `ell -> 0` gives back ECON's weights. Skinning: LBS (ECON) or dual quaternions.
+
+| Experiment | Source mesh | Ground truth | Metrics |
+|---|---|---|---|
+| CAPE, all pairs (`--tag gt_all`) | GT scan A | scan B, same person + outfit | Chamfer, P2S, Chamfer near joints, % edges stretched, volume change, penetration |
+| CAPE, reconstructions (`--tag recon`) | ECON's reconstruction of A | scan B | same |
+| Ablation (`--tag ablation`) | GT scan A | scan B | same, over sigma and ell |
+| In the wild | ECON on 17 loose-clothing photos (`examples/cloth`) | none | % edges stretched, volume change, penetration, render grids |
+
+Bone transforms A -> B come from the ground-truth SMPL meshes (weighted Procrustes per bone), so
+every method uses the same bones and only the weights / skinning scheme differ.
+
 ## Layout
 
 ```
@@ -42,6 +67,11 @@ scripts/fourddress_prepare.py  picks source/target frames, copies source images 
 scripts/fourddress_eval.py     4D-DRESS recon + re-posing metrics (resumable)
 scripts/summarize.py       results/SUMMARY.md
 m3h/                       metrics, alignment, skinning, SMPL-X loading
+m3h/skin_transfer.py       Track C method: k-NN and surface-aware weights, bone transforms, LBS, DQS
+m3h/repose_eval.py         Track C evaluation helpers (weight variants, penetration, joint proxies)
+scripts/cape_repose_eval.py    Track C on CAPE pairs (GT scans and ECON reconstructions)
+scripts/wild_repose_eval.py    Track C on in-the-wild photos + render grids
+scripts/mp_keypoints.py    MediaPipe Holistic in its own Python 3.11 env (ECON's keypoints)
 configs/fourddress_pairs.yaml  which 4D-DRESS sequences/frames to use (edit to your download)
 notebooks/stage1_baseline.ipynb
 ```

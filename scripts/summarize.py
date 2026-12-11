@@ -4,6 +4,8 @@ Reads whatever exists in the results folder:
   runs.jsonl                      wall time + peak VRAM of every GPU run (gpu_monitor.py)
   cape_ECON_*_summary.csv         CAPE benchmark (cape_benchmark.py)
   fourddress_metrics.csv          4D-DRESS reconstruction + re-posing (fourddress_eval.py)
+  cape_repose_*_summary.csv       Track C re-posing on CAPE (cape_repose_eval.py)
+  wild_repose_*_summary.csv       Track C re-posing on in-the-wild photos (wild_repose_eval.py)
   env_lock/                       exact package versions (setup_env.sh)
 """
 import argparse
@@ -27,7 +29,7 @@ def main():
     ap.add_argument("--env-lock", default=None)
     a = ap.parse_args()
     R = a.results
-    out = ["# Stage 1 baseline: ECON", ""]
+    out = ["# Results: ECON baseline (Stage 1) and Track C re-posing (Stage 2)", ""]
 
     runs_p = os.path.join(R, "runs.jsonl")
     if os.path.exists(runs_p):
@@ -80,6 +82,34 @@ def main():
             out += ["### Worst skinning cases (GT scan re-posed)", "",
                     md(w.set_index(["tag", "target_frame"])[cols]), "",
                     "Inspect these in `normal_maps/` and `meshes/` for the failure-case figure.", ""]
+
+    names = {"econ_knn": "ECON k-NN weights", "no_repose": "no re-posing (pose A as is)"}
+    for tag, title in [("gt_all", "GT source scans, all CAPE pairs"),
+                       ("recon", "ECON reconstructions as source"),
+                       ("ablation", "ablation over sigma / ell (GT scans, LBS)")]:
+        p = os.path.join(R, f"cape_repose_{tag}_summary.csv")
+        if os.path.exists(p):
+            t = pd.read_csv(p, index_col=[0, 1, 2]).rename(index=names, level=1)
+            out += [f"## Track C on CAPE: {title}", "", md(t, ".3f"), ""]
+            pc = os.path.join(R, f"cape_repose_{tag}_by_clothing.csv")
+            if os.path.exists(pc) and tag != "ablation":
+                tc = pd.read_csv(pc, index_col=[0, 1, 2, 3]).rename(index=names, level=2)
+                out += ["### By clothing", "", md(tc, ".3f"), ""]
+    p = os.path.join(R, "wild_repose_main_summary.csv")
+    if os.path.exists(p):
+        out += ["## Track C on in-the-wild photos (no ground truth)", "",
+                md(pd.read_csv(p, index_col=[0, 1]).rename(index=names, level=0), ".3f"), ""]
+        pp = os.path.join(R, "wild_repose_main_by_pose.csv")
+        if os.path.exists(pp):
+            out += ["### By target pose", "",
+                    md(pd.read_csv(pp, index_col=[0, 1, 2]).rename(index=names, level=1), ".3f"), ""]
+    if any(os.path.exists(os.path.join(R, f)) for f in ["cape_repose_gt_all_summary.csv",
+                                                         "wild_repose_main_summary.csv"]):
+        out += ["Track C metrics: Chamfer / P2S in cm vs the target scan; `stretch_gt*` = % of "
+                "mesh edges stretched more than 1.5x / 2x (tearing); `volume_change_pct` = "
+                "|volume ratio - 1| for closed meshes; `penetration_pct` = % of vertices more than "
+                "5 mm inside the posed body. Bone transforms are the same for every method, so "
+                "differences come from the weights (rows) and the skinning scheme (LBS / DQS).", ""]
 
     lock = a.env_lock or os.path.join(R, "env_lock")
     if os.path.isdir(lock):

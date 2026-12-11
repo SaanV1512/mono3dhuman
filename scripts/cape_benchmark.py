@@ -29,6 +29,9 @@ def main():
     ap.add_argument("--out", required=True, help="results folder")
     ap.add_argument("--subset", type=int, default=0, help="first N scans only (0 = all 100)")
     ap.add_argument("--ifnet", action="store_true", help="ECON_IF variant (IF-Net+ completion)")
+    ap.add_argument("--include", default="",
+                    help="also run scans whose name contains any of these comma-separated strings "
+                         "(e.g. 'blazer' for CAPE's loosest outfit)")
     ap.add_argument("--persist", default=None,
                     help="keep ECON's benchmark outputs here (e.g. on Google Drive) so runs resume")
     a = ap.parse_args()
@@ -42,6 +45,8 @@ def main():
     # split file: ECON reads data/cape/pose.txt; keep the full list from the ECON repo
     full = [l.strip() for l in open(os.path.join(econ, "pose.txt")) if l.strip()]
     subjects = full[: a.subset] if a.subset else full
+    extra = [x for x in a.include.split(",") if x]
+    subjects += [s for s in full if s not in subjects and any(x in s for x in extra)]
     with open(os.path.join(cape, "pose.txt"), "w") as f:
         f.write("\n".join(subjects) + "\n")
     print(f"CAPE split: {len(subjects)} scans x 3 views")
