@@ -11,6 +11,10 @@
    with the legacy Holistic API (new releases are tagged py3 but need 3.9+, and dropped
    mp.solutions). get_keypoints() now runs scripts/mp_keypoints.py in a separate env
    (mediapipe 0.10.21) through a subprocess and returns the same dict of tensors.
+4. apps/infer.py and apps/benchmark.py finish their work and then crash with
+   "double free or corruption" while Python tears down native libraries at exit, which
+   turns a successful run into exit code -6. Both now end with a flush and os._exit(0),
+   so only a real error (raised before that line) gives a non-zero exit.
 """
 import argparse
 import os
@@ -128,6 +132,29 @@ def patch_mediapipe(econ_dir, mp_python):
     print(f"patched lib/common/imutils.py (MediaPipe via {mp_python})")
 
 
+EXIT_MARK = "    # patched by mono3dhuman/scripts/patch_econ.py: skip native-library teardown"
+EXIT_CODE = EXIT_MARK + """ (it crashes
+    # with "double free or corruption" after all outputs are written)
+    import os as _m3h_os, sys as _m3h_sys
+    _m3h_sys.stdout.flush()
+    _m3h_sys.stderr.flush()
+    _m3h_os._exit(0)
+"""
+
+
+def patch_clean_exit(econ_dir):
+    for name in ["infer.py", "benchmark.py"]:
+        path = os.path.join(econ_dir, "apps", name)
+        src = open(path).read()
+        if EXIT_MARK in src:
+            print(f"apps/{name} already patched")
+            continue
+        if 'if __name__ == "__main__":' not in src:
+            raise SystemExit(f"Unexpected contents in {path}; ECON version changed?")
+        open(path, "w").write(src.rstrip("\n") + "\n\n" + EXIT_CODE)
+        print(f"patched apps/{name} (clean exit)")
+
+
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--econ", required=True)
@@ -136,4 +163,5 @@ if __name__ == "__main__":
     a = ap.parse_args()
     patch_sapiens(a.econ, a.sapiens)
     patch_mediapipe(a.econ, a.mp_python)
+    patch_clean_exit(a.econ)
     write_config(a.econ, a.sapiens)
