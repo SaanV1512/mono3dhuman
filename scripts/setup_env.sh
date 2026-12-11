@@ -15,6 +15,7 @@ REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 WORK="${WORK:-$REPO/work}"
 export MAMBA_ROOT_PREFIX="${MAMBA_ROOT_PREFIX:-/opt/mamba}"
 ENV_PREFIX="${ENV_PREFIX:-$MAMBA_ROOT_PREFIX/envs/econ}"
+MP_PREFIX="${MP_PREFIX:-$MAMBA_ROOT_PREFIX/envs/mp}"
 ECON_DIR="${ECON_DIR:-$WORK/ECON}"
 ECON_COMMIT="d8f4e8b7171e30868acd94a1d1f6fcc1238e3e32"   # ECON master, 2024-09-17
 SAPIENS="${SAPIENS:-off}"
@@ -103,8 +104,18 @@ for d in libmesh libvoxelize; do
   echo "built $d"
 done
 
+step "7b. MediaPipe env (Python 3.11, mediapipe 0.10.21) at $MP_PREFIX"
+# No MediaPipe release on PyPI works on ECON's Python 3.8 and still has the Holistic API,
+# so ECON calls it in this small separate env (see scripts/mp_keypoints.py).
+if ! "$MP_PREFIX/bin/python" -c "import mediapipe as mp; mp.solutions.holistic" >/dev/null 2>&1; then
+  "$MM" create -y -p "$MP_PREFIX" -c conda-forge python=3.11 pip
+  "$MP_PREFIX/bin/python" -m pip install --no-cache-dir "mediapipe==0.10.21" "numpy<2"
+fi
+"$MP_PREFIX/bin/python" -c "import mediapipe as mp; mp.solutions.holistic; print('mediapipe', mp.__version__, 'ok')"
+
 step "8. ECON patches (Sapiens: $SAPIENS)"
-"${RUN[@]}" python "$REPO/scripts/patch_econ.py" --econ "$ECON_DIR" --sapiens "$SAPIENS"
+"${RUN[@]}" python "$REPO/scripts/patch_econ.py" --econ "$ECON_DIR" --sapiens "$SAPIENS" \
+  --mp-python "$MP_PREFIX/bin/python"
 
 step "9. Sanity checks"
 pyrun <<'PY'

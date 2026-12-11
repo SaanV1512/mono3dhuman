@@ -7,10 +7,15 @@
    Sapiens is off by default: the ECON paper numbers were produced without it, its 2B model
    does not fit next to ECON on a 16 GB GPU, and its checkpoints were exported with a newer
    PyTorch than ECON's 1.13, so loading them may fail.
+3. lib/common/imutils.py imports MediaPipe, but no MediaPipe on PyPI still runs on Python 3.8
+   with the legacy Holistic API (new releases are tagged py3 but need 3.9+, and dropped
+   mp.solutions). get_keypoints() now runs scripts/mp_keypoints.py in a separate env
+   (mediapipe 0.10.21) through a subprocess and returns the same dict of tensors.
 """
 import argparse
 import os
 import re
+import shutil
 
 SAPIENS_NORMAL = {
     "0.3b": "sapiens_0.3b_normal_render_people_epoch_66_torchscript.pt2",
@@ -78,10 +83,57 @@ def write_config(econ_dir, choice):
     print(f"wrote configs/econ_stage1.yaml (sapiens.use={use}, normal_model={model})")
 
 
+MP_IMPORT = "import mediapipe as mp\n"
+MP_MARK = "# mediapipe: patched by mono3dhuman/scripts/patch_econ.py (runs in a separate env)\n"
+MP_FUNC = '''def get_keypoints(image):
+    # patched by mono3dhuman/scripts/patch_econ.py: MediaPipe Holistic runs in its own
+    # Python env via apps/mp_keypoints.py; returns the same dict as ECON's original.
+    import subprocess
+    import tempfile
+
+    fake_kps = torch.zeros(33, 4)
+    helper = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "apps",
+                          "mp_keypoints.py")
+    with tempfile.TemporaryDirectory() as d:
+        img_path, out_path = os.path.join(d, "img.npy"), os.path.join(d, "kps.npz")
+        np.save(img_path, np.ascontiguousarray(image))
+        subprocess.run([os.environ.get("M3H_MP_PYTHON", "{mp_python}"), helper, img_path, out_path],
+                       check=True)
+        out = np.load(out_path)
+        return {{
+            k: (torch.from_numpy(out[k]).float() if k in out.files else fake_kps)
+            for k in ["body", "lhand", "rhand", "face"]
+        }}
+
+
+'''
+
+
+def patch_mediapipe(econ_dir, mp_python):
+    shutil.copy(os.path.join(os.path.dirname(os.path.abspath(__file__)), "mp_keypoints.py"),
+                os.path.join(econ_dir, "apps", "mp_keypoints.py"))
+    path = os.path.join(econ_dir, "lib", "common", "imutils.py")
+    src = open(path).read()
+    if MP_MARK in src:
+        print("lib/common/imutils.py already patched")
+        return
+    if MP_IMPORT not in src:
+        raise SystemExit(f"Unexpected contents in {path}; ECON version changed?")
+    m = re.search(r"def get_keypoints\(image\):\n.*?\n(?=def get_pymafx)", src, re.S)
+    if m is None:
+        raise SystemExit("could not find get_keypoints() in lib/common/imutils.py")
+    src = src[: m.start()] + MP_FUNC.format(mp_python=mp_python) + src[m.end():]
+    src = src.replace(MP_IMPORT, MP_MARK, 1)
+    open(path, "w").write(src)
+    print(f"patched lib/common/imutils.py (MediaPipe via {mp_python})")
+
+
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--econ", required=True)
     ap.add_argument("--sapiens", default="off", choices=["off"] + list(SAPIENS_NORMAL))
+    ap.add_argument("--mp-python", default="/opt/mamba/envs/mp/bin/python")
     a = ap.parse_args()
     patch_sapiens(a.econ, a.sapiens)
+    patch_mediapipe(a.econ, a.mp_python)
     write_config(a.econ, a.sapiens)
