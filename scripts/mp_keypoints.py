@@ -8,9 +8,14 @@ Usage: python mp_keypoints.py <image.npy: HxWx3 uint8 RGB> <out.npz>
 Writes float32 (N,4) arrays [x, y, z, visibility] named body/lhand/rhand/face,
 leaving out any part MediaPipe did not detect (same semantics as ECON's get_keypoints).
 """
+import os
 import sys
 
-import mediapipe as mp
+# Notebook kernels export MPLBACKEND=module://matplotlib_inline..., which this env's
+# matplotlib rejects; MediaPipe imports pyplot, so force a plain backend first.
+os.environ["MPLBACKEND"] = "Agg"
+
+import mediapipe as mp  # noqa: E402
 import numpy as np
 
 

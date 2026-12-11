@@ -22,6 +22,9 @@ SAPIENS="${SAPIENS:-off}"
 # T4 = 7.5, P100 = 6.0, V100 = 7.0, A100 = 8.0, L4/A10 run sm_86 code
 export TORCH_CUDA_ARCH_LIST="${TORCH_CUDA_ARCH_LIST:-6.0;7.0;7.5;8.0;8.6+PTX}"
 export MAX_JOBS="${MAX_JOBS:-4}"
+# Notebook kernels export MPLBACKEND=module://matplotlib_inline...; plain envs without
+# matplotlib-inline reject it on import, so use a headless backend for everything here.
+export MPLBACKEND=Agg
 
 MM="$MAMBA_ROOT_PREFIX/bin/micromamba"
 RUN=("$MM" run -p "$ENV_PREFIX")
