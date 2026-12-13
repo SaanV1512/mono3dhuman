@@ -1,23 +1,3 @@
-"""Track C on in-the-wild photos (no 3D ground truth): re-pose ECON reconstructions to stress
-poses and measure tearing, volume change and cloth-body penetration.
-
-Input: the output folder of `python -m apps.infer` (ECON), which holds for each image
-  obj/<name>_0_full.obj   the clothed reconstruction
-  obj/<name>_smpl_00.npy  the fitted SMPL-X parameters
-ECON ships 17 loose-clothing photos (coats, long skirts, dresses) in examples/cloth.
-
-Everything happens in SMPL-X model space. ECON's own avatarizer maps its mesh there with
-  V_model = (V_econ * [1, -1, -1]) / scale - transl
-and we check that mapping (median cloth-to-body distance) and fall back to other axis flips.
-
-For every image and target pose: the body is posed with SMPL-X (same shape, new body_pose),
-per-bone transforms come from the source and target bodies, and the clothed mesh is skinned with
-ECON's k-NN weights, robust transfer + inpainting (Abdrashitov et al. 2023) or ours, by LBS or
-dual quaternions. Metrics need no ground truth:
-  % edges stretched > 1.5x / 2x, 99th-percentile edge stretch, |volume change| %,
-  % vertices > 5 mm inside the posed body (the problem statement's penetration rate, target < 1%).
-A front-view normal render grid per image goes to <out>/wild_renders/.
-"""
 import argparse
 import glob
 import os

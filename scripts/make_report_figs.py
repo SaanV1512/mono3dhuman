@@ -1,19 +1,3 @@
-"""Make the report figures from your own results (no numbers are typed in by hand).
-
-Reads the CSVs that cape_repose_eval.py / wild_repose_eval.py write into the results folder, plus one
-render grid from results/wild_renders/, and writes PDF (for LaTeX) + PNG (preview) figures to
-<results>/figs/:
-
-  tearing_bars   % edges stretched > 2x, LBS, for ECON k-NN / robust inpainting / ours, per setting
-  ablation       Chamfer vs tearing for every (sigma, ell) in the ablation run
-  wild_grid      one in-the-wild render grid, re-labelled and cropped to the poses you choose
-  toy            synthetic skirt sanity check (built and rendered here, CPU only)
-
-Usage (Colab, plain Python is enough: needs numpy, pandas, matplotlib, pillow, trimesh, scipy):
-  python scripts/make_report_figs.py --results /content/drive/MyDrive/mono3dhuman/results \
-      --wild-image <name> --wild-poses "source,legs_apart,arms_up"
-List the image names with:  ls <results>/wild_renders
-"""
 import argparse
 import glob
 import os

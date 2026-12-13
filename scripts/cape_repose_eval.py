@@ -1,27 +1,3 @@
-"""Track C on CAPE: reconstruct from one scan, re-pose to another scan of the same subject and
-outfit, compare with that scan.
-
-Pairs come from ECON's CAPE test split (pose.txt): 100 scans in 25 subject+outfit groups, 18 of
-which hold 2-14 scans of the same person and clothing in different poses.
-
-For a source scan A and a target scan B of the same group:
-  1. source mesh  : ECON's reconstruction of A (view 000 of ECON's CAPE benchmark, mapped back to
-                    the scan's metric frame) and, separately, the ground-truth scan A itself
-                    ("gt_scan" rows isolate the skinning error from the reconstruction error)
-  2. bones        : per-bone rigid transforms A -> B from the ground-truth SMPL meshes of A and B
-                    (weighted Procrustes; same transforms for every method, so only the weights
-                    and the skinning scheme differ)
-  3. weights      : ECON's k-NN rule ("econ_knn"), robust transfer + inpainting
-                    (Abdrashitov et al. 2023, "robust_inpaint") and ours (surface-aware
-                    diffusion, one or more (sigma, ell) settings)
-  4. skinning     : LBS (ECON) vs dual quaternions
-  5. metrics vs scan B: Chamfer / P2S (cm), Chamfer near joints, optional normal error,
-                    % edges stretched > 1.5x / 2x, volume change, % vertices inside the body B
-Also logged: "no_repose" (source mesh left in pose A, the scale of the pose change) and the
-body oracle (SMPL body A re-posed with its own weights vs body B, the floor of this protocol).
-
-Runs inside the ECON env. Resumable: rows already in the CSV are skipped.
-"""
 import argparse
 import collections
 import os

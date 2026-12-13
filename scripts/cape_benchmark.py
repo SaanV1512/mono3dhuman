@@ -1,12 +1,3 @@
-"""Run ECON's official CAPE benchmark (ICON/ECON protocol) and tabulate the results.
-
-Wraps `python -m apps.benchmark` (ECON's own evaluation code, unmodified): CAPE "OOD pose"
-split (pose.txt, 100 scans x 3 views = 300 images), GT SMPL body, Chamfer / P2S in cm and
-ECON's normal consistency. Results are resumable: finished subjects are skipped.
-
---subset N runs only the first N scans of pose.txt (x3 views) for a quick check. Report the
-full split for the real numbers.
-"""
 import argparse
 import os
 import shutil
