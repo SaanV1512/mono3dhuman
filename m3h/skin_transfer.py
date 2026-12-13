@@ -126,6 +126,114 @@ def diffused_weights(V, F, body_V, body_W, body_F=None, sigma=0.03, ell=0.05, ep
     return W
 
 
+# ----------------------------------------------------------------------------- prior-work baseline
+def closest_on_mesh(P, V, F):
+    """Closest point on a triangle mesh: (points, distances, face ids). CUDA PyTorch3D if available."""
+    import trimesh
+
+    P = np.asarray(P, np.float64)
+    V = np.asarray(V, np.float64)
+    F = np.asarray(F, np.int64)
+    tri = V[F]
+    fid = None
+    try:
+        import torch
+
+        if torch.cuda.is_available():
+            from pytorch3d import _C
+
+            dev = torch.device("cuda")
+            p = torch.as_tensor(P, dtype=torch.float32, device=dev)
+            t = torch.as_tensor(tri, dtype=torch.float32, device=dev)
+            z = torch.zeros(1, dtype=torch.int64, device=dev)
+            _, idx = _C.point_face_dist_forward(p, z, t, z, len(p), 1e-10)
+            fid = idx.cpu().numpy()
+    except Exception:
+        fid = None
+    if fid is None:
+        _, _, fid = trimesh.proximity.closest_point(trimesh.Trimesh(V, F, process=False), P)
+    C = trimesh.triangles.closest_point(tri[fid], P)
+    return C, np.linalg.norm(P - C, axis=1), fid
+
+
+def _vertex_normals(V, F):
+    import trimesh
+
+    if signed_volume(V, F) < 0:
+        F = F[:, [0, 2, 1]]
+    return np.asarray(trimesh.Trimesh(V, F, process=False).vertex_normals, np.float64)
+
+
+def robust_inpaint_weights(V, F, body_V, body_F, body_W, dist_frac=0.05, max_angle=35.0,
+                           flipped_pass=True, smooth_iters=5, return_info=False):
+    """Abdrashitov, Raichstat, Monsen, Hill, "Robust Skin Weights Transfer via Weight Inpainting",
+    SIGGRAPH Asia 2023 Technical Communications.
+
+    1. Closest-point matching: a vertex copies the body weights at its closest body point
+       (barycentric) only if the distance is below dist_frac x bounding-box diagonal of the
+       clothed mesh and the normals differ by at most max_angle (optional second pass with the
+       vertex normal flipped, for inner fabric layers).
+    2. Inpainting: all other vertices minimise tr(W^T Q W), Q = -L + L M^-1 L (Dirichlet +
+       Laplacian energy, libigl sign convention), with matched rows fixed:
+       Q_UU W_U = -Q_UI W_I.
+    3. Clamp negatives, renormalise rows, a few uniform Laplacian smoothing steps on the
+       inpainted vertices (the paper's optional post-process; it gives no count, we use 5).
+    """
+    V = np.asarray(V, np.float64)
+    F = np.asarray(F, np.int64)
+    body_V = np.asarray(body_V, np.float64)
+    body_F = np.asarray(body_F, np.int64)
+    n = len(V)
+    C, d, fid = closest_on_mesh(V, body_V, body_F)
+    import trimesh
+
+    bary = trimesh.triangles.points_to_barycentric(body_V[body_F[fid]], C)
+    bary = np.clip(np.nan_to_num(bary, nan=1.0 / 3), 0, None)
+    bary /= np.maximum(bary.sum(1, keepdims=True), 1e-12)
+    Wc = np.einsum("nk,nkj->nj", bary, body_W[body_F[fid]])
+    bn = _vertex_normals(body_V, body_F)
+    ns = np.einsum("nk,nkj->nj", bary, bn[body_F[fid]])
+    ns /= np.maximum(np.linalg.norm(ns, axis=1, keepdims=True), 1e-12)
+    nt = _vertex_normals(V, F)
+    D = dist_frac * float(np.linalg.norm(V.max(0) - V.min(0)))
+    cos_t = np.cos(np.radians(max_angle))
+    dots = (nt * ns).sum(1)
+    match = (d <= D) & (dots >= cos_t)
+    if flipped_pass:
+        match |= (d <= D) & (-dots >= cos_t)
+    W = Wc.copy()
+    U = np.where(~match)[0]
+    if len(U) and match.any():
+        I = np.where(match)[0]
+        K = cotan_laplacian(V, F, clamp_negative=False)        # = -L (libigl), PSD
+        m = vertex_areas(V, F)
+        s = 1.0 / m.mean()
+        Mi = sp.diags(1.0 / (m * s))
+        Ks = K * 1.0                                            # cotan weights are scale-free
+        Q = (Ks + Ks @ Mi @ Ks).tocsr()
+        QUU = Q[U][:, U].tocsc() + sp.identity(len(U), format="csc") * 1e-9
+        QUI = Q[U][:, I]
+        W[U] = spla.splu(QUU).solve(np.ascontiguousarray(-(QUI @ Wc[I])))
+        W = np.clip(W, 0.0, None)
+        W /= np.maximum(W.sum(1, keepdims=True), 1e-12)
+        if smooth_iters:
+            A = sp.csr_matrix((np.ones(len(F) * 6),
+                               (np.r_[F[:, 0], F[:, 1], F[:, 2], F[:, 1], F[:, 2], F[:, 0]],
+                                np.r_[F[:, 1], F[:, 2], F[:, 0], F[:, 0], F[:, 1], F[:, 2]])),
+                              shape=(n, n))
+            A.data[:] = 1.0
+            deg = np.asarray(A.sum(1)).ravel()
+            Avg = sp.diags(1.0 / np.maximum(deg, 1)) @ A
+            for _ in range(smooth_iters):
+                W[U] = (Avg @ W)[U]
+            W /= np.maximum(W.sum(1, keepdims=True), 1e-12)
+    bad = W.sum(1) < 0.5
+    W[bad] = knn_weights(V[bad], body_V, body_W) if bad.any() else W[bad]
+    if return_info:
+        return W, {"matched_frac": float(match.mean()), "D": D}
+    return W
+
+
 # ----------------------------------------------------------------------------- bone transforms
 def _rigid_fit(src, dst, w):
     w = w / w.sum()

@@ -21,13 +21,19 @@ def method_name(sigma, ell):
     return "econ_knn" if sigma <= 0 or ell <= 0 else f"ours_s{sigma * 100:g}cm_l{ell * 100:g}cm"
 
 
-def weight_variants(V, F, body_V, body_W, body_F, configs):
-    """{name: (N,J) weights}: ECON's k-NN weights plus ours for every (sigma, ell)."""
+ROBUST = "robust_inpaint"
+
+
+def weight_variants(V, F, body_V, body_W, body_F, configs, robust=True, only=None):
+    """{name: (N,J) weights}: ECON's k-NN weights, the robust-inpainting baseline
+    (Abdrashitov et al. 2023) and ours for every (sigma, ell). `only`: names to compute."""
     W0 = st.knn_weights(V, body_V, body_W)
     out = {"econ_knn": W0}
+    if robust and (only is None or ROBUST in only):
+        out[ROBUST] = st.robust_inpaint_weights(V, F, body_V, body_F, body_W)
     d = None
     for sigma, ell in configs:
-        if sigma <= 0 or ell <= 0:
+        if sigma <= 0 or ell <= 0 or (only is not None and method_name(sigma, ell) not in only):
             continue
         if d is None:
             d = st.distance_to_body(V, body_V, body_F)

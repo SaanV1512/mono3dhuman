@@ -12,7 +12,8 @@ and we check that mapping (median cloth-to-body distance) and fall back to other
 
 For every image and target pose: the body is posed with SMPL-X (same shape, new body_pose),
 per-bone transforms come from the source and target bodies, and the clothed mesh is skinned with
-ECON's k-NN weights or ours, by LBS or dual quaternions. Metrics need no ground truth:
+ECON's k-NN weights, robust transfer + inpainting (Abdrashitov et al. 2023) or ours, by LBS or
+dual quaternions. Metrics need no ground truth:
   % edges stretched > 1.5x / 2x, 99th-percentile edge stretch, |volume change| %,
   % vertices > 5 mm inside the posed body (the problem statement's penetration rate, target < 1%).
 A front-view normal render grid per image goes to <out>/wild_renders/.
@@ -42,6 +43,7 @@ POSES = {  # SMPL-X body joint index -> (axis, degrees); canonical frame: x left
     "forearm_twist": {**A_POSE, 18: ("x", 90), 19: ("x", -90)},
 }
 RENDER_POSES = ["source", "legs_apart", "sit", "arms_up", "forearm_twist"]
+LABELS = {"econ_knn": "ECON k-NN", "robust_inpaint": "Robust inpaint [23]"}
 COLS = ["image", "pose", "method", "skinner", "stretch_gt1.5x_pct", "stretch_gt2x_pct",
         "edge_ratio_p99", "volume_change_pct", "penetration_pct", "body_oracle_mm", "frame_fit_cm"]
 
@@ -144,14 +146,20 @@ def main():
     csv = os.path.join(a.out, f"wild_repose_{a.tag}_rows.csv")
     done = set()
     if os.path.exists(csv):
-        done = set(pd.read_csv(csv)["image"].astype(str))
+        old = pd.read_csv(csv)
+        done = set(zip(old["image"].astype(str), old["pose"], old["method"], old["skinner"]))
 
     objs = sorted(glob.glob(os.path.join(a.infer_out, "econ", "obj", "*_0_full.obj")))
     print(f"{len(objs)} reconstructions in {a.infer_out}")
     for oi, path in enumerate(objs):
         name = os.path.basename(path)[: -len("_0_full.obj")]
         ppath = path.replace("_0_full.obj", "_smpl_00.npy")
-        if name in done or not os.path.exists(ppath):
+        want = [(name, pose, m, sk) for pose in ["source"] + poses
+                for m in ["econ_knn", re_.ROBUST] + [re_.method_name(*c) for c in configs]
+                for sk in skinners]
+        render_path = os.path.join(a.out, "wild_renders", f"{name}.png")
+        if not os.path.exists(ppath) or (all(w in done for w in want)
+                                         and (not a.render_res or os.path.exists(render_path))):
             continue
         t0 = time.time()
         p = load_params(ppath)
@@ -162,6 +170,7 @@ def main():
         if fit > 0.05:
             print(f"  warning: {name}: cloth is {100 * fit:.1f} cm from the body (median); frame?")
         Ws = re_.weight_variants(V, F, bodyA, BW, BF, configs)
+        render_methods = ["econ_knn", re_.ROBUST] + [re_.method_name(*c) for c in configs]
         rv = p["global_orient"].reshape(3)
         ang = np.linalg.norm(rv)
         Rg = trimesh.transformations.rotation_matrix(ang, rv / ang)[:3, :3] if ang > 1e-8 else np.eye(3)
@@ -176,20 +185,26 @@ def main():
             for meth, W in Ws.items():
                 for sk in skinners:
                     V1 = st.SKINNERS[sk](V, W, T)
+                    show = pose in RENDER_POSES and sk == "lbs" and meth in render_methods
+                    if (name, pose, meth, sk) in done and not show:
+                        continue
+                    if show:
+                        grid_row.append(trimesh.Trimesh(V1, F, process=False))
+                        cols.append(LABELS.get(meth, "ours " + meth.split("_", 1)[1]))
+                    if (name, pose, meth, sk) in done:
+                        continue
                     row = {"image": name, "pose": pose, "method": meth, "skinner": sk,
                            "volume_change_pct": st.volume_change_pct(F, V, V1),
                            "penetration_pct": re_.penetration_pct(V1, bodyB, BF),
                            "body_oracle_mm": oracle, "frame_fit_cm": 100 * fit}
                     row.update(st.edge_stretch(F, V, V1))
                     rows.append(row)
-                    if pose in RENDER_POSES and (sk == "lbs" or meth != "econ_knn"):
-                        grid_row.append(trimesh.Trimesh(V1, F, process=False))
-                        cols.append(f"{'ECON k-NN' if meth == 'econ_knn' else 'ours'} {sk.upper()}")
             if grid_row:
                 grid.append(grid_row)
                 grid_labels.append(pose)
-        pd.DataFrame(rows).reindex(columns=COLS).to_csv(csv, mode="a", header=not os.path.exists(csv),
-                                                        index=False)
+        if rows:
+            pd.DataFrame(rows).reindex(columns=COLS).to_csv(csv, mode="a",
+                                                            header=not os.path.exists(csv), index=False)
         if a.render_res:
             render_grid(grid, frame, os.path.join(a.out, "wild_renders", f"{name}.png"),
                         a.render_res, grid_labels, cols)

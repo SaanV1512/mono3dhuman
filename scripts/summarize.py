@@ -83,7 +83,8 @@ def main():
                     md(w.set_index(["tag", "target_frame"])[cols]), "",
                     "Inspect these in `normal_maps/` and `meshes/` for the failure-case figure.", ""]
 
-    names = {"econ_knn": "ECON k-NN weights", "no_repose": "no re-posing (pose A as is)"}
+    names = {"econ_knn": "ECON k-NN weights", "no_repose": "no re-posing (pose A as is)",
+             "robust_inpaint": "robust inpainting (Abdrashitov et al. 2023)"}
     for tag, title in [("gt_all", "GT source scans, all CAPE pairs"),
                        ("recon", "ECON reconstructions as source"),
                        ("ablation", "ablation over sigma / ell (GT scans, LBS)")]:

@@ -11,8 +11,9 @@ For a source scan A and a target scan B of the same group:
   2. bones        : per-bone rigid transforms A -> B from the ground-truth SMPL meshes of A and B
                     (weighted Procrustes; same transforms for every method, so only the weights
                     and the skinning scheme differ)
-  3. weights      : ECON's k-NN rule ("econ_knn") vs ours (surface-aware diffusion, one or more
-                    (sigma, ell) settings)
+  3. weights      : ECON's k-NN rule ("econ_knn"), robust transfer + inpainting
+                    (Abdrashitov et al. 2023, "robust_inpaint") and ours (surface-aware
+                    diffusion, one or more (sigma, ell) settings)
   4. skinning     : LBS (ECON) vs dual quaternions
   5. metrics vs scan B: Chamfer / P2S (cm), Chamfer near joints, optional normal error,
                     % edges stretched > 1.5x / 2x, volume change, % vertices inside the body B
@@ -163,7 +164,7 @@ def main():
             sources["gt_scan"] = scanA
 
         for src_type, (V, F) in sources.items():
-            todo = [(t, meth, sk) for t in targets for meth in ["no_repose", "econ_knn"]
+            todo = [(t, meth, sk) for t in targets for meth in ["no_repose", "econ_knn", re_.ROBUST]
                     + [re_.method_name(*c) for c in configs] for sk in skinners]
             todo = [x for x in todo if (s, x[0], src_type, x[1], x[2]) not in done]
             if not todo:
@@ -177,7 +178,7 @@ def main():
                 if r["chamfer_cm"] > 10:
                     print(f"  warning: {s} reconstruction is {r['chamfer_cm']:.1f} cm from its scan; "
                           "frame mapping looks wrong")
-            Ws = re_.weight_variants(V, F, bodyA, BW, F_smpl, configs)
+            Ws = re_.weight_variants(V, F, bodyA, BW, F_smpl, configs, only={x[1] for x in todo})
             t_w = time.time() - t0
             for t in targets:
                 bodyB = load_mesh(os.path.join(cape, "smpl", f"{t}.obj"))[0]

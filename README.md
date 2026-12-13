@@ -43,6 +43,13 @@ for all bones. Because the system matrix is an M-matrix with `A 1 = M C 1`, ever
 are a convex combination of anchor weights: non-negative and summing to 1 with no clipping.
 `sigma -> 0` or `ell -> 0` gives back ECON's weights. Skinning: LBS (ECON) or dual quaternions.
 
+Prior-work baseline: robust skin-weight transfer via weight inpainting (Abdrashitov et al.,
+SIGGRAPH Asia 2023 Tech. Comm.): hard closest-point matching (distance <= 5% of the bounding-box
+diagonal, normals within 35 deg, flipped-normal pass), then inpainting of the rest by minimising
+tr(W^T Q W), Q = -L + L M^-1 L, then clamp + renormalise + 5 smoothing steps. Ours differs in using
+*soft* distance-based confidence instead of a hard match test, a single Dirichlet energy, and a
+closed form whose weights are provably non-negative and sum to one (no clamping).
+
 | Experiment | Source mesh | Ground truth | Metrics |
 |---|---|---|---|
 | CAPE, all pairs (`--tag gt_all`) | GT scan A | scan B, same person + outfit | Chamfer, P2S, Chamfer near joints, % edges stretched, volume change, penetration |
