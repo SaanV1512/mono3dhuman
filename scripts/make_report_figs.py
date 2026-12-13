@@ -1,3 +1,19 @@
+"""Make the report figures from your own results (no numbers are typed in by hand).
+
+Reads the CSVs that cape_repose_eval.py / wild_repose_eval.py write into the results folder, plus one
+render grid from results/wild_renders/, and writes PDF (for LaTeX) + PNG (preview) figures to
+<results>/figs/:
+
+  tearing_bars   % edges stretched > 2x, LBS, for ECON k-NN / robust inpainting / ours, per setting
+  ablation       Chamfer vs tearing for every (sigma, ell) in the ablation run
+  wild_grid      one in-the-wild render grid, re-labelled and cropped to the poses you choose
+  toy            synthetic skirt sanity check (built and rendered here, CPU only)
+
+Usage (Colab, plain Python is enough: needs numpy, pandas, matplotlib, pillow, trimesh, scipy):
+  python scripts/make_report_figs.py --results /content/drive/MyDrive/mono3dhuman/results \
+      --wild-image <name> --wild-poses "source,legs_apart,arms_up"
+List the image names with:  ls <results>/wild_renders
+"""
 import argparse
 import glob
 import os
@@ -121,8 +137,29 @@ def ablation(R, out):
     print("  (labels of nearby points can overlap: adjust xytext in ablation() if needed)")
 
 
+# ------------------------------------------------------------------------------------- shading
+def clay(img):
+    """Turn a normal-map image (RGB = camera-space normal x,y,z mapped to 0..255, white background)
+    into a grey 'clay' render with one key light and a soft fill, so shape reads as 3D."""
+    img = np.asarray(img)
+    bg = (img >= 250).all(-1)
+    n = img.astype(np.float64) / 127.5 - 1.0
+    n /= np.maximum(np.linalg.norm(n, axis=-1, keepdims=True), 1e-6)
+    n = np.where(n[..., 2:3] < 0, -n, n)                    # two-sided: light the inside of open cloth too
+    key = np.array([-0.45, 0.55, 0.70]); key /= np.linalg.norm(key)
+    fill = np.array([0.6, -0.1, 0.8]); fill /= np.linalg.norm(fill)
+    h = key + np.array([0, 0, 1.0]); h /= np.linalg.norm(h)
+    diff = np.clip(n @ key, 0, None)
+    spec = np.clip(n @ h, 0, None) ** 30
+    shade = 0.16 + 0.70 * diff + 0.22 * np.clip(n @ fill, 0, None) + 0.12 * spec
+    base = np.array([0.80, 0.78, 0.75])                     # warm light grey
+    out = np.clip(shade[..., None] * base, 0, 1)
+    out[bg] = 1.0
+    return (out * 255).astype(np.uint8)
+
+
 # ------------------------------------------------------------------------------------- wild grid
-def wild_grid(R, out, image, poses, ncols, col_labels):
+def wild_grid(R, out, image, poses, ncols, col_labels, shading="clay"):
     path = os.path.join(R, "wild_renders", image + ".png")
     if not os.path.exists(path):
         names = [os.path.basename(p)[:-4] for p in glob.glob(os.path.join(R, "wild_renders", "*.png"))]
@@ -149,7 +186,8 @@ def wild_grid(R, out, image, poses, ncols, col_labels):
         y0, y1 = images[RENDER_POSES.index(pose)]
         for c in range(ncols):
             a = ax[r, c]
-            a.imshow(im[max(y0 - 4, 0):y1 + 4, c * tw:(c + 1) * tw])
+            tile = im[max(y0 - 4, 0):y1 + 4, c * tw:(c + 1) * tw]
+            a.imshow(clay(tile) if shading == "clay" else tile)
             a.set_xticks([])
             a.set_yticks([])
             for sp in a.spines.values():
@@ -162,7 +200,7 @@ def wild_grid(R, out, image, poses, ncols, col_labels):
 
 
 # ------------------------------------------------------------------------------------- toy skirt
-def toy(out, sigma=0.03, ell=0.05):
+def toy(out, sigma=0.03, ell=0.05, shading="clay"):
     import trimesh
     from m3h import metrics as mt
     from m3h import skin_transfer as st
@@ -199,11 +237,12 @@ def toy(out, sigma=0.03, ell=0.05):
             t = np.clip(-v[:, 1] / 0.15, 0, 1)
             w[:, k], w[:, 0] = t, 1 - t
         BV.append(v); BF.append(f + off); BW.append(w); off += len(v)
-    BV, BF, BW = np.vstack(BV), np.vstack(BF), np.vstack(BW)
+    BV, BF, BW = np.vstack(BV), np.vstack(BF)[:, ::-1].copy(), np.vstack(BW)   # outward normals
     # skirt: tight at the waist, flaring to the knees, open at the hem
     SV, SF = vtube(0.24, -0.5, 0.02, nr=60, na=96, caps=False)
     r_new = 0.165 + (0.02 - SV[:, 1]) / 0.52 * (0.26 - 0.165)
     SV[:, [0, 2]] *= (r_new / 0.24)[:, None]
+    SF = SF[:, ::-1].copy()                                                      # outward normals
     poses = {"legs apart": np.stack([np.eye(4), about([0, 0, 1], 35, np.array([0.1, -0.05, 0])),
                                      about([0, 0, 1], -35, np.array([-0.1, -0.05, 0]))]),
              "sit": np.stack([np.eye(4), about([1, 0, 0], -80, np.array([0.1, -0.05, 0])),
@@ -229,7 +268,7 @@ def toy(out, sigma=0.03, ell=0.05):
             img = ((img + 1) * 0.5 * 255).clip(0, 255).astype(np.uint8)
             img[(img == 127).all(-1)] = 255
             a = ax[k]
-            a.imshow(img)
+            a.imshow(clay(img) if shading == "clay" else img)
             a.set_xticks([]); a.set_yticks([])
             for sp in a.spines.values():
                 sp.set_visible(False)
@@ -250,6 +289,8 @@ def main():
     ap.add_argument("--wild-cols", default=r"ECON k-NN,Robust inpainting,Ours ($\ell$ = 5 cm),Ours ($\ell$ = 2 cm)",
                     help="column titles, in the order of the render grid")
     ap.add_argument("--skip-toy", action="store_true")
+    ap.add_argument("--shading", default="clay", choices=["clay", "normal"],
+                    help="clay = grey shaded renders (reads as 3D); normal = raw normal-map colours")
     a = ap.parse_args()
     out = a.out or os.path.join(a.results, "figs")
     os.makedirs(out, exist_ok=True)
@@ -257,12 +298,12 @@ def main():
     ablation(a.results, out)
     if a.wild_image:
         cols = a.wild_cols.split(",")
-        wild_grid(a.results, out, a.wild_image, a.wild_poses.split(","), len(cols), cols)
+        wild_grid(a.results, out, a.wild_image, a.wild_poses.split(","), len(cols), cols, a.shading)
     else:
         print("wild_grid: pass --wild-image <name>; available:",
               sorted(os.path.basename(p)[:-4] for p in glob.glob(os.path.join(a.results, "wild_renders", "*.png"))))
     if not a.skip_toy:
-        toy(out)
+        toy(out, shading=a.shading)
 
 
 if __name__ == "__main__":
