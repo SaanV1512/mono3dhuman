@@ -1,13 +1,3 @@
-"""Collect every Stage 1 result into results/SUMMARY.md (tables for the report).
-
-Reads whatever exists in the results folder:
-  runs.jsonl                      wall time + peak VRAM of every GPU run (gpu_monitor.py)
-  cape_ECON_*_summary.csv         CAPE benchmark (cape_benchmark.py)
-  fourddress_metrics.csv          4D-DRESS reconstruction + re-posing (fourddress_eval.py)
-  cape_repose_*_summary.csv       Track C re-posing on CAPE (cape_repose_eval.py)
-  wild_repose_*_summary.csv       Track C re-posing on in-the-wild photos (wild_repose_eval.py)
-  env_lock/                       exact package versions (setup_env.sh)
-"""
 import argparse
 import glob
 import json
