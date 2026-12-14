@@ -103,22 +103,37 @@ def ablation(R, out):
     ab = ab.xs("lbs", level="skinner") if "skinner" in ab.index.names else ab.xs("lbs", level=2)
     ab = ab.droplevel(0)
     fig, a = plt.subplots(figsize=(3.45, 1.9))
+    groups = {}                                   # ell -> [(sigma, chamfer, tear)]
     for m, r in ab.iterrows():
         if m != "econ_knn" and not m.startswith("ours_"):
             continue
         econ = m == "econ_knn"
-        a.scatter(r["chamfer_cm"], r["stretch_gt2x_pct"], s=30, zorder=3, edgecolor="white", linewidth=1.2,
+        x, y = r["chamfer_cm"], r["stretch_gt2x_pct"]
+        a.scatter(x, y, s=30, zorder=3, edgecolor="white", linewidth=1.2,
                   color=COLORS["econ_knn"] if econ else COLORS["ours"], marker="s" if econ else "o")
-        lab = "ECON k-NN" if econ else ours_label(m).replace("Ours ", "").strip("()")
-        a.annotate(lab, (r["chamfer_cm"], r["stretch_gt2x_pct"]), xytext=(5, 4), textcoords="offset points",
-                   fontsize=5.8, color=TXT)
+        if econ:
+            a.annotate("ECON k-NN", (x, y), xytext=(6, -3), textcoords="offset points", fontsize=6.2, color=TXT)
+        else:
+            sg, l = m.replace("ours_s", "").split("cm_l")
+            groups.setdefault(l.replace("cm", ""), []).append((sg, x, y))
+    ymax = ab["stretch_gt2x_pct"].max()
+    for l, pts in groups.items():
+        if len(pts) == 1:                         # one point: label it directly
+            sg, x, y = pts[0]
+            a.annotate(rf"$\sigma$={sg}, $\ell$={l} cm", (x, y), xytext=(6, 4), textcoords="offset points",
+                       fontsize=6.2, color=TXT)
+        else:                                     # several sigmas at one ell: one label with a leader line
+            xs, ys = [p[1] for p in pts], [p[2] for p in pts]
+            sigmas = ", ".join(p[0] for p in sorted(pts, key=lambda p: float(p[0])))
+            a.annotate(rf"$\sigma$ = {sigmas} cm ($\ell$ = {l} cm)", (np.mean(xs), np.mean(ys)),
+                       xytext=(np.mean(xs) + 0.012, np.mean(ys) + 0.35 * ymax), fontsize=6.2, color=TXT,
+                       arrowprops=dict(arrowstyle="-", color="#999999", lw=0.5))
     a.set_xlabel("Chamfer distance to target scan (cm)  ← better")
     a.set_ylabel("edges stretched > 2× (%)\n← better")
     a.grid(True, color=GRID, lw=0.5, zorder=0)
     for sp in ["top", "right"]:
         a.spines[sp].set_visible(False)
     save(fig, out, "ablation")
-    print("  (labels of nearby points can overlap: adjust xytext in ablation() if needed)")
 
 
 # ------------------------------------------------------------------------------------- shading
@@ -256,7 +271,8 @@ def toy(out, sigma=0.03, ell=0.05, shading="clay"):
             a.set_xticks([]); a.set_yticks([])
             for sp in a.spines.values():
                 sp.set_visible(False)
-            a.set_title(name, fontsize=6.8, color=TXT, pad=2)
+            a.set_title({"ECON": "ECON\nk-NN", "Robust": "Robust\ninpainting"}.get(name, "Ours"),
+                        fontsize=6.5, color=TXT, pad=2, linespacing=0.95)
             if name == "ECON":
                 a.set_xlabel(pose, fontsize=6.5, color=TXT2, labelpad=2)
             k += 1
